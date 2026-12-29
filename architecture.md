@@ -2,7 +2,9 @@
 
 ## 現有技術與設計
 
-既有專案為 React 19、Vite、Tailwind 4、Wouter、shadcn/ui；Express 4、tRPC 11、Zod、Drizzle/MySQL。保留既有依賴、部署入口、Git 歷史、紫鳥標誌與深海軍藍／紙白／金色編輯式視覺。新增介面沿用 PublicLayout，不重新設計首頁。工作台採左側研究包導覽、中央輸入／交付、右側查核摘要；手機改為可換頁區段，避免固定寬度資料表造成溢出。文字、表格與圖表可讀性優先；只使用輕微狀態切換，尊重減少動畫。
+既有專案為 React 19、Vite、Tailwind 4、Wouter、shadcn/ui；Express 4、tRPC 11、Zod、Drizzle/MySQL。保留框架大版本、部署入口、Git 歷史、紫鳥標誌與深海軍藍／紙白／金色編輯式視覺。新增介面沿用 PublicLayout，不重新設計首頁。工作台採左側研究包導覽、中央輸入／交付、右側查核摘要；手機改為可換頁區段，避免固定寬度資料表造成溢出。文字、表格與圖表可讀性優先；只使用輕微狀態切換，尊重減少動畫。
+
+提交前依賴稽核另發現既有 production 漏洞。Axios、MySQL2、Zod 在相同大版本更新；限定 overrides 修補 proxy-addr、body-parser、follow-redirects、DOMPurify、mdast-util-to-hast、UUID、Mermaid 與 qs。parse5 7.x 沒有修補版本，傳遞解析器升至 8.1.1；KaTeX 升至 0.18.2，CSV 解析器升至 7.x。新增 Streamdown static Markdown／HTML 表格、危險標籤及數學回歸，既有 CSV 匯入與快照測試保留。不升級 React、Vite、Express 或 Recharts 大版本。
 
 ## 共用研究包
 
