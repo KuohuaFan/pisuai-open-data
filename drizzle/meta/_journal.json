@@ -43,6 +43,13 @@
       "when": 1789730548657,
       "tag": "0005_rename_biennial_report_key",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1798566000000,
+      "tag": "0006_legal_workspaces",
+      "breakpoints": true
     }
   ]
 }
