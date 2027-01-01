@@ -156,8 +156,9 @@
 
 ## 5. CI run URL
 
-- CI workflow「CI」／job「Test, type-check and build」：`https://github.com/KuohuaFan/pisuai-open-data/actions/runs/53189705836`（commit `b2362781f2f1ae5a7ec6d9db74a48ff10e6dd0f2`）。狀態請以 GitHub Actions 頁面為準；若失敗，處理紀錄見 PR 留言。
-- 本報告文件 commit 會觸發另一次 CI，run URL 列於 PR 留言。
+- 修補提交 `b2362781f2f1ae5a7ec6d9db74a48ff10e6dd0f2` 的 CI run：`https://github.com/KuohuaFan/pisuai-open-data/actions/runs/53189705836`（job「Test, type-check and build」；該次因推送報告 commit 被新 run 取代而顯示 cancelled，非失敗）。
+- 目前 head `40433d41768a47c4d1b33d89e14b056ec0a89b75`（修補＋報告）的 CI run：`https://github.com/KuohuaFan/pisuai-open-data/actions/runs/53189809386` → **success**。
+- 本次報告 CI 段落更新 commit 的 run 網址見 PR 留言。
 
 ## 6. 未執行／阻塞與待驗
 
