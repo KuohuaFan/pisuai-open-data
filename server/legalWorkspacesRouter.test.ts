@@ -6,10 +6,18 @@ const mock = vi.hoisted(() => ({
   save: vi.fn(), list: vi.fn(), get: vi.fn(), remove: vi.fn(), availability: vi.fn(),
   getForApproval: vi.fn(), approve: vi.fn(), audit: vi.fn(), hash: vi.fn(), refresh: vi.fn(),
 }));
-vi.mock("./legalWorkspaceStore", () => ({ getLegalWorkspaceStore: () => ({
-  save: mock.save, list: mock.list, get: mock.get, remove: mock.remove,
-  availability: mock.availability, getForApproval: mock.getForApproval, approve: mock.approve,
-}) }));
+vi.mock("./legalWorkspaceStore", async () => {
+  const { TRPCError } = await import("@trpc/server");
+  return { getLegalWorkspaceStore: () => ({
+    save: mock.save, list: mock.list, get: mock.get, remove: mock.remove,
+    availability: mock.availability, approve: mock.approve,
+    // Case-scoped reviewer model (P0-4): only a granted, non-owner reviewer may approve.
+    getForApproval: (actorId: number, id: string) =>
+      actorId === 11 || actorId === 99
+        ? Promise.reject(new TRPCError({ code: "FORBIDDEN", message: "不在本案件覆核授權" }))
+        : mock.getForApproval(actorId, id),
+  }) };
+});
 vi.mock("./legal/service", () => ({
   hashLegalPackage: mock.hash, auditLegalPackage: mock.audit, refreshSourcesForApproval: mock.refresh,
 }));
@@ -34,7 +42,7 @@ describe("legal workspace server authorization", () => {
     await expect(caller(null).list()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
     expect(mock.save).not.toHaveBeenCalled(); expect(mock.list).not.toHaveBeenCalled();
   });
-  it("non-admin cannot approve and no source call occurs", async () => {
+  it("a non-granted user (and the owner) cannot approve; no source call occurs", async () => {
     await expect(caller("user").approve({ id: snapshot.id, expectedRevision: 1, packageHash: hash, note: "人工核准意見至少十字以上" })).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(mock.refresh).not.toHaveBeenCalled(); expect(mock.approve).not.toHaveBeenCalled();
   });
@@ -70,6 +78,7 @@ describe("legal workspace server authorization", () => {
     await caller("admin").approve({ id: snapshot.id, expectedRevision: 1, packageHash: hash, note: "人工確認法律依據與個資使用資格" });
     expect(mock.refresh).toHaveBeenCalledWith(pkg, 11);
     expect(mock.audit).toHaveBeenCalledWith(pkg, 11);
-    expect(mock.approve).toHaveBeenCalledWith(expect.objectContaining({ reviewerId: 33, reviewerRole: "admin", packageHash: hash, expectedRevision: 1 }));
+    expect(mock.approve).toHaveBeenCalledWith(expect.objectContaining({ reviewerId: 33, packageHash: hash, expectedRevision: 1 }));
+    expect(mock.approve).toHaveBeenCalledWith(expect.not.objectContaining({ reviewerRole: expect.anything() }));
   });
 });

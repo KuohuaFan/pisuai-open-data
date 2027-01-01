@@ -36,7 +36,14 @@ export const legalWorkspaceVersions = mysqlTable(
     workspaceId: varchar("workspaceId", { length: 80 }).notNull(),
     revision: int("revision").notNull(),
     actorId: int("actorId").notNull(),
-    event: mysqlEnum("event", ["saved", "approved"]).notNull(),
+    event: mysqlEnum("event", [
+      "saved",
+      "approved",
+      "restored",
+      "deleted",
+      "reviewer_granted",
+      "reviewer_revoked",
+    ]).notNull(),
     packageHash: varchar("packageHash", { length: 64 }).notNull(),
     note: text("note"),
     createdAt: bigint("createdAt", { mode: "number" }).notNull(),
@@ -48,4 +55,35 @@ export const legalWorkspaceVersions = mysqlTable(
       t.event
     ),
   ]
+);
+
+/**
+ * Restorable snapshots (one redacted package per revision). Kept only while the
+ * workspace exists; deleting a workspace removes snapshots but retains the
+ * content-free legal_workspace_versions audit trail (P0-6).
+ */
+export const legalWorkspaceRevisions = mysqlTable(
+  "legal_workspace_revisions",
+  {
+    workspaceId: varchar("workspaceId", { length: 80 }).notNull(),
+    revision: int("revision").notNull(),
+    packageJson: mediumtext("packageJson").notNull(),
+    packageHash: varchar("packageHash", { length: 64 }).notNull(),
+    createdBy: int("createdBy").notNull(),
+    createdAt: bigint("createdAt", { mode: "number" }).notNull(),
+  },
+  t => [uniqueIndex("legal_revision_uq").on(t.workspaceId, t.revision)]
+);
+
+/** Case-scoped reviewer grants, granted and revoked only by the owner. */
+export const legalWorkspaceReviewers = mysqlTable(
+  "legal_workspace_reviewers",
+  {
+    workspaceId: varchar("workspaceId", { length: 80 }).notNull(),
+    reviewerId: int("reviewerId").notNull(),
+    grantedBy: int("grantedBy").notNull(),
+    createdAt: bigint("createdAt", { mode: "number" }).notNull(),
+    revokedAt: bigint("revokedAt", { mode: "number" }),
+  },
+  t => [uniqueIndex("legal_reviewer_uq").on(t.workspaceId, t.reviewerId)]
 );

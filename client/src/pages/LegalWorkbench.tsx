@@ -6,8 +6,11 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import PublicLayout from "@/components/PublicLayout";
 import { Button } from "@/components/ui/button";
 import {
+  LEGAL_CONSENT_VERSION,
   LEGAL_DISCLAIMER,
+  LEGAL_INDEX_DISCLOSURE,
   LEGAL_MODEL,
+  LEGAL_MODEL_DATA_POLICY,
   LEGAL_PROMPT_VERSION,
   emptyLegalPackage,
   legalChartData,
@@ -54,6 +57,12 @@ import {
   validateLegalPackage,
   type PortalEntry,
 } from "@/lib/legalWorkspace";
+import {
+  createRequestGuard,
+  decisionMessage,
+  hashLegalPackageBrowser,
+  type RequestTicket,
+} from "@/lib/legalRequestBinding";
 
 type SavedListItem = {
   id: string;
@@ -250,6 +259,15 @@ function OverviewModule({
   cloudId,
   cloudRevision,
   loggedIn,
+  revisions,
+  onLoadRevisions,
+  onRestore,
+  reviewers,
+  onLoadReviewers,
+  reviewerInput,
+  onReviewerInput,
+  onGrant,
+  onRevoke,
 }: {
   pkg: LegalPackage;
   onChange: (pkg: LegalPackage) => void;
@@ -266,8 +284,18 @@ function OverviewModule({
   cloudId?: string;
   cloudRevision?: number;
   loggedIn: boolean;
+  revisions: Array<{ revision: number; packageHash: string; createdBy: number; createdAt: number }>;
+  onLoadRevisions: () => void;
+  onRestore: (fromRevision: number) => void;
+  reviewers: Array<{ reviewerId: number; grantedBy: number; createdAt: number; revokedAt: number | null }>;
+  onLoadReviewers: () => void;
+  reviewerInput: string;
+  onReviewerInput: (value: string) => void;
+  onGrant: () => void;
+  onRevoke: (reviewerId: number) => void;
 }) {
   const [showCloud, setShowCloud] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   return (
     <div className="space-y-6">
       <LegalPanel
@@ -397,9 +425,102 @@ function OverviewModule({
             </button>
           )}
           <span className="text-xs text-muted-foreground">
-            只有點選儲存才 request；來源正文不會被長期雲端儲存。
+            只有點選儲存才 request；官方正文不會被長期雲端儲存。版本快照可還原為新草稿；刪除研究包時僅保留必要事件紀錄。
           </span>
+          {cloudId && (
+            <Button
+              type="button"
+              variant="outline"
+              className="rounded-none"
+              disabled={cloudBusy}
+              onClick={() => {
+                setShowHistory(value => !value);
+                if (!showHistory) {
+                  onLoadRevisions();
+                  onLoadReviewers();
+                }
+              }}
+            >
+              {showHistory ? "收起源與覆核授權" : "版本與覆核授權"}
+            </Button>
+          )}
         </div>
+        {showHistory && cloudId && (
+          <div className="mt-5 grid gap-4 lg:grid-cols-2">
+            <div className="border border-ink/10 bg-paper-deep p-4 text-xs">
+              <p className="eyebrow">VERSIONS</p>
+              <h3 className="mt-1 font-serif text-base text-ink">可還原修訂（v{cloudRevision ?? "?"}）</h3>
+              <p className="mt-1 text-muted-foreground">
+                還原會建立新修訂並重設核准；快照不含官方正文，需重新取文。
+              </p>
+              <ul className="mt-3 space-y-2">
+                {revisions.length === 0 && <li className="text-muted-foreground">尚無快照或尚未部署。</li>}
+                {revisions.map(item => (
+                  <li key={item.revision} className="flex items-center justify-between gap-2 border border-ink/10 bg-paper p-2">
+                    <span>
+                      v{item.revision} · {new Date(item.createdAt).toLocaleString("zh-TW")} ·{" "}
+                      <code className="text-[10px]">{item.packageHash.slice(0, 12)}</code>
+                    </span>
+                    {item.revision !== cloudRevision && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="rounded-none"
+                        disabled={cloudBusy}
+                        onClick={() => onRestore(item.revision)}
+                      >
+                        還原
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="border border-ink/10 bg-paper-deep p-4 text-xs">
+              <p className="eyebrow">CASE REVIEWERS</p>
+              <h3 className="mt-1 font-serif text-base text-ink">案件覆核授權（非系統角色）</h3>
+              <p className="mt-1 text-muted-foreground">
+                只有 owner 可授權；覆核者需與 owner 分離，系統 admin 角色不自動取得案件存取。
+              </p>
+              <div className="mt-3 flex gap-2">
+                <input
+                  value={reviewerInput}
+                  onChange={event => onReviewerInput(event.target.value)}
+                  inputMode="numeric"
+                  placeholder="覆核者使用者 ID"
+                  className="h-9 flex-1 rounded-none border border-ink/15 bg-paper px-3 text-sm"
+                />
+                <Button type="button" size="sm" className="rounded-none" disabled={cloudBusy} onClick={onGrant}>
+                  授權
+                </Button>
+              </div>
+              <ul className="mt-3 space-y-2">
+                {reviewers.length === 0 && <li className="text-muted-foreground">尚無授權。</li>}
+                {reviewers.map(item => (
+                  <li key={item.reviewerId} className="flex items-center justify-between gap-2 border border-ink/10 bg-paper p-2">
+                    <span>
+                      #{item.reviewerId} ·{" "}
+                      {item.revokedAt ? `已撤銷 ${new Date(item.revokedAt).toLocaleString("zh-TW")}` : "有效中"}
+                    </span>
+                    {!item.revokedAt && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="rounded-none text-destructive"
+                        disabled={cloudBusy}
+                        onClick={() => onRevoke(item.reviewerId)}
+                      >
+                        撤銷
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
         {showCloud && (
           <div className="mt-5">
             {cloudList.length === 0 ? (
@@ -493,15 +614,54 @@ export default function LegalWorkbench() {
   const [cloudId, setCloudId] = useState<string | undefined>();
   const [cloudRevision, setCloudRevision] = useState<number | undefined>();
   const [cloudHash, setCloudHash] = useState<string | undefined>();
+  const [revisions, setRevisions] = useState<
+    Array<{ revision: number; packageHash: string; createdBy: number; createdAt: number }>
+  >([]);
+  const [reviewers, setReviewers] = useState<
+    Array<{ reviewerId: number; grantedBy: number; createdAt: number; revokedAt: number | null }>
+  >([]);
+  const [reviewerInput, setReviewerInput] = useState("");
 
   const [approvalNote, setApprovalNote] = useState("");
   const [approvalStatus, setApprovalStatus] = useState("尚未核准");
+  // P0-4: every package mutation bumps docVersion; async answers are only
+  // applied when they still belong to the current document version.
+  const docVersionRef = useRef(0);
+  const guardRef = useRef(createRequestGuard());
   const updatePkg = (next: LegalPackage) => {
+    docVersionRef.current += 1;
     setPkg(next);
     setAudit(null);
     setNotice(null);
     setCloudHash(undefined);
     setApprovalStatus("內容變更，需重新保存與核准");
+  };
+  /** Apply a server answer onto the *current* package (never a stale closure). */
+  const applyPackage = (mutate: (current: LegalPackage) => LegalPackage) => {
+    docVersionRef.current += 1;
+    setPkg(current => mutate(current));
+    setAudit(null);
+    setNotice(null);
+    setCloudHash(undefined);
+    setApprovalStatus("內容變更，需重新保存與核准");
+  };
+  const pkgRef = useRef(pkg);
+  pkgRef.current = pkg;
+  const settleTicket = async (
+    ticket: RequestTicket,
+    responsePackageHash?: string
+  ) => {
+    const currentPackageHash =
+      responsePackageHash !== undefined
+        ? await hashLegalPackageBrowser(pkgRef.current)
+        : undefined;
+    const decision = guardRef.current.settle(ticket, {
+      docVersion: docVersionRef.current,
+      responsePackageHash,
+      currentPackageHash,
+    });
+    if (decision !== "apply") notify(decisionMessage(decision), "warning");
+    return decision === "apply";
   };
   const replacePkg = (next: LegalPackage) => {
     updatePkg(next);
@@ -509,8 +669,12 @@ export default function LegalWorkbench() {
     setCloudRevision(undefined);
   };
   const approveCloud = async () => {
-    if (!cloudId || !cloudRevision || !cloudHash || user?.role !== "admin") {
-      notify("請先保存目前版本；核准需要管理者權限。", "warning");
+    if (!cloudId || !cloudRevision || !cloudHash) {
+      notify("請先保存目前版本。", "warning");
+      return;
+    }
+    if (approvalNote.trim().length < 10) {
+      notify("人工核准須撰寫至少 10 字覆核註記（覆核者、依據與仍存風險）。", "warning");
       return;
     }
     setBusy("legalWorkspaces.approve");
@@ -566,13 +730,16 @@ export default function LegalWorkbench() {
     }
     const checked = packageForRequest();
     if (!checked) return;
+    const ticket = guardRef.current.begin(path, docVersionRef.current);
     setBusy(path);
     try {
       const value = await callLegalProcedure<T>(path, {
         ...(input as object),
         package: checked,
         consent: true,
+        consentVersion: LEGAL_CONSENT_VERSION,
       });
+      if (!(await settleTicket(ticket))) return;
       onSuccess(value);
     } catch (error) {
       notify(errorMessage(error), "danger");
@@ -595,6 +762,7 @@ export default function LegalWorkbench() {
       return;
     }
     const kind = source.kind;
+    const ticket = guardRef.current.begin(`retrieve:${source.id}`, docVersionRef.current);
     setBusy(`retrieve:${source.id}`);
     try {
       const result = await callLegalProcedure<LegalSource>("legal.retrieve", {
@@ -603,8 +771,12 @@ export default function LegalWorkbench() {
         expectedIdentifier: source.identifier || undefined,
         id: source.id,
       });
-      updateSource(result);
-      notify("取文結果已回填；身分、完整度與命題支持仍分開待核。", "success");
+      if (!(await settleTicket(ticket))) return;
+      applyPackage(current => ({
+        ...current,
+        sources: current.sources.map(item => (item.id === result.id ? result : item)),
+      }));
+      notify("取文結果已回填；身分、日期、結構完整度與命題支持仍分開待核。", "success");
     } catch (error) {
       notify(errorMessage(error), "danger");
     } finally {
@@ -625,18 +797,14 @@ export default function LegalWorkbench() {
     }
   };
   const analyze = async (side: "main" | "counter") =>
-    protectedRequest<{
-      summary: string;
-      issues: string[];
-      syllogisms: LegalAnalysis["syllogisms"];
-      arguments: string[];
-      gaps: string[];
-      sourceIds: string[];
-    }>("legal.analyze", { side }, value => {
-      updatePkg({
-        ...pkg,
-        [side === "main" ? "analysis" : "counterAnalysis"]: value,
-      });
+    protectedRequest<{ result: LegalAnalysis; packageHash: string }>(
+      "legal.analyze",
+      { side },
+      value => {
+      applyPackage(current => ({
+        ...current,
+        [side === "main" ? "analysis" : "counterAnalysis"]: value.result,
+      }));
       notify(
         side === "main"
           ? "正方草稿已回填；仍需人工審核。"
@@ -658,12 +826,15 @@ export default function LegalWorkbench() {
     }
     const checked = packageForRequest();
     if (!checked) return;
+    const ticket = guardRef.current.begin("legal.audit", docVersionRef.current);
     setBusy("legal.audit");
     try {
       const value = await callLegalProcedure<LegalAudit>("legal.audit", {
         package: checked,
         consent: true,
+        consentVersion: LEGAL_CONSENT_VERSION,
       });
+      if (!(await settleTicket(ticket, value.packageHash))) return;
       setAudit(value);
       notify(
         value.status === "review_ready"
@@ -678,10 +849,17 @@ export default function LegalWorkbench() {
     }
   };
   const generate = async (kind: LegalArtifact["kind"]) =>
-    protectedRequest<LegalArtifact>("legal.generate", { kind }, value => {
-      updatePkg({ ...pkg, artifacts: [...pkg.artifacts, value] });
-      notify("生成物已回填並標記待審。", "success");
-    });
+    protectedRequest<{ result: LegalArtifact; packageHash: string }>(
+      "legal.generate",
+      { kind },
+      value => {
+        applyPackage(current => ({
+          ...current,
+          artifacts: [...current.artifacts, value.result],
+        }));
+        notify("生成物已回填並標記待審；無來源標記的生成物會被查核阻擋。", "success");
+      }
+    );
   const exportMarkdown = async () => {
     if (!loggedIn || !consent) {
       const checked = packageForRequest();
@@ -703,8 +881,12 @@ export default function LegalWorkbench() {
         filename: string;
         markdown: string;
         packageHash: string;
-      }>("legal.export", { package: checked, consent: true });
-      setCloudHash(value.packageHash);
+      }>("legal.export", {
+        package: checked,
+        consent: true,
+        consentVersion: LEGAL_CONSENT_VERSION,
+      });
+      // Export is a read-only snapshot; it must not overwrite the cloud revision hash.
       downloadText(
         `<!-- 待審草稿；不構成法律意見 -->\n\n${value.markdown}`,
         safeFilename(value.filename || pkg.title, "md"),
@@ -747,6 +929,7 @@ export default function LegalWorkbench() {
     }
     const checked = packageForRequest();
     if (!checked) return;
+    const ticket = guardRef.current.begin("legalWorkspaces.save", docVersionRef.current);
     setBusy("legalWorkspaces.save");
     try {
       const value = await callLegalProcedure<any>("legalWorkspaces.save", {
@@ -757,10 +940,16 @@ export default function LegalWorkbench() {
       setCloudId(value.id);
       setCloudRevision(value.revision);
       setCloudHash(value.packageHash);
-      notify(
-        `雲端儲存成功（v${value.revision}）；官方正文不會被長期儲存。`,
-        "success"
-      );
+      if (guardRef.current.isLatest(ticket) && docVersionRef.current !== ticket.docVersion)
+        notify(
+          `已儲存為 v${value.revision}，但請求期間有新的本機編輯尚未保存；舊編輯沒有被回填。`,
+          "warning"
+        );
+      else
+        notify(
+          `雲端儲存成功（v${value.revision}）；官方正文不會被長期儲存，版本快照可還原。`,
+          "success"
+        );
       await loadCloudList();
     } catch (error) {
       notify(errorMessage(error), "danger");
@@ -770,6 +959,7 @@ export default function LegalWorkbench() {
   };
   const loadCloud = async (id: string) => {
     if (!window.confirm("載入雲端包會取代目前編輯，是否繼續？")) return;
+    const ticket = guardRef.current.begin("legalWorkspaces.get", docVersionRef.current);
     setBusy(`get:${id}`);
     try {
       const value = await callLegalProcedure<any>("legalWorkspaces.get", {
@@ -777,6 +967,7 @@ export default function LegalWorkbench() {
       });
       const parsed = validateLegalPackage(value.package);
       if (!parsed.success) throw new Error("雲端研究包契約驗證失敗，未載入。");
+      if (!(await settleTicket(ticket))) return;
       updatePkg(parsed.data);
       setApprovalStatus(
         value.status === "approved"
@@ -817,6 +1008,91 @@ export default function LegalWorkbench() {
       setBusy(null);
     }
   };
+  const loadRevisions = async () => {
+    if (!cloudId) return;
+    try {
+      const list = await callLegalProcedure<typeof revisions>("legalWorkspaces.revisions", {
+        id: cloudId,
+      });
+      setRevisions(list);
+    } catch (error) {
+      notify(errorMessage(error), "danger");
+    }
+  };
+  const restoreRevision = async (fromRevision: number) => {
+    if (!cloudId || !cloudRevision) return;
+    if (!window.confirm(`還原為 v${fromRevision} 會建立新的修訂版本並取代目前編輯，是否繼續？`)) return;
+    setBusy(`restore:${fromRevision}`);
+    try {
+      const value = await callLegalProcedure<any>("legalWorkspaces.restore", {
+        id: cloudId,
+        fromRevision,
+        expectedRevision: cloudRevision,
+      });
+      const parsed = validateLegalPackage(value.package);
+      if (!parsed.success) throw new Error("還原快照契約驗證失敗，未載入。");
+      updatePkg(parsed.data);
+      setCloudRevision(value.revision);
+      setCloudHash(value.packageHash);
+      setApprovalStatus("已還原為待核草稿；需重新取文、保存與核准");
+      notify(
+        `已從 v${fromRevision} 還原為新的 v${value.revision}；原文仍須重新取文，舊核准不沿用。`,
+        "success"
+      );
+      await Promise.all([loadCloudList(), loadRevisions()]);
+    } catch (error) {
+      notify(errorMessage(error), "danger");
+    } finally {
+      setBusy(null);
+    }
+  };
+  const loadReviewers = async () => {
+    if (!cloudId) return;
+    try {
+      setReviewers(
+        await callLegalProcedure<typeof reviewers>("legalWorkspaces.reviewers", {
+          id: cloudId,
+        })
+      );
+    } catch (error) {
+      notify(errorMessage(error), "danger");
+    }
+  };
+  const grantReviewer = async () => {
+    const reviewerId = Number(reviewerInput);
+    if (!cloudId || !cloudRevision || !Number.isInteger(reviewerId) || reviewerId <= 0) {
+      notify("請先保存版本並輸入有效的覆核者使用者 ID。", "warning");
+      return;
+    }
+    setBusy("grantReviewer");
+    try {
+      await callLegalProcedure("legalWorkspaces.grantReviewer", {
+        id: cloudId,
+        reviewerId,
+        expectedRevision: cloudRevision,
+      });
+      setReviewerInput("");
+      notify("已對本案件授權覆核者；系統管理者角色本身不代表案件權限。", "success");
+      await loadReviewers();
+    } catch (error) {
+      notify(errorMessage(error), "danger");
+    } finally {
+      setBusy(null);
+    }
+  };
+  const revokeReviewer = async (reviewerId: number) => {
+    if (!cloudId) return;
+    setBusy(`revoke:${reviewerId}`);
+    try {
+      await callLegalProcedure("legalWorkspaces.revokeReviewer", { id: cloudId, reviewerId });
+      notify("已撤銷覆核授權。", "success");
+      await loadReviewers();
+    } catch (error) {
+      notify(errorMessage(error), "danger");
+    } finally {
+      setBusy(null);
+    }
+  };
   const chartSummary = useMemo(() => legalChartData(pkg), [pkg]);
 
   const activeContent = {
@@ -834,6 +1110,15 @@ export default function LegalWorkbench() {
         cloudId={cloudId}
         cloudRevision={cloudRevision}
         loggedIn={loggedIn}
+        revisions={revisions}
+        onLoadRevisions={loadRevisions}
+        onRestore={restoreRevision}
+        reviewers={reviewers}
+        onLoadReviewers={loadReviewers}
+        reviewerInput={reviewerInput}
+        onReviewerInput={setReviewerInput}
+        onGrant={grantReviewer}
+        onRevoke={revokeReviewer}
       />
     ),
     sources: (
@@ -927,7 +1212,6 @@ export default function LegalWorkbench() {
             type="button"
             className="mt-4 rounded-none"
             disabled={
-              user?.role !== "admin" ||
               !cloudId ||
               !cloudHash ||
               approvalNote.trim().length < 10 ||
@@ -937,11 +1221,9 @@ export default function LegalWorkbench() {
           >
             核准此保存版本
           </Button>
-          {user?.role !== "admin" && (
-            <p className="mt-3 text-xs text-muted-foreground">
-              只有管理者能核准；一般會員不能自行取得核准狀態。
-            </p>
-          )}
+          <p className="mt-3 text-xs leading-5 text-muted-foreground">
+            只有本案件 owner 授權、且非 owner 本人的案件覆核者可核准；系統 admin 角色不自動取得案件存取，owner 亦不得自行核准。後端會重取官方原文並重新查核；核准僅代表版本鎖定，不代表公開發布或法律正確。
+          </p>
         </LegalPanel>
       </div>
     ),

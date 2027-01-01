@@ -8,7 +8,7 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import type { LegalSource } from "@shared/legal";
+import { LEGAL_INDEX_DISCLOSURE, type LegalSource } from "@shared/legal";
 import {
   OFFICIAL_PORTAL_LINKS,
   sourceStatusLabel,
@@ -91,6 +91,7 @@ export function SourceLibrary({
       documentDate: "",
       effectiveDate: "",
       versionNote: "",
+      structure: "",
       fullText: "",
       textHash: "",
       fetchedAt: "",
@@ -220,7 +221,7 @@ export function SourceLibrary({
               ).length
             }
           </StatusBadge>
-          <span>搜尋只作用於本研究包，未自動外送。</span>
+          <span>{LEGAL_INDEX_DISCLOSURE}搜尋只作用於本研究包，未自動外送。</span>
         </div>
       </LegalPanel>
 
@@ -388,6 +389,9 @@ export function SourceLibrary({
                         </p>
                         <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
                           {bodyAvailable ? "有私有正文預覽" : "無可引用正文"}
+                        </p>
+                        <p className="mt-1 max-w-[240px] text-[10px] leading-5 text-muted-foreground">
+                          {source.structure || "結構未檢驗（僅手動登錄，不代表完整）"}
                         </p>
                       </td>
                       <td className="px-3 py-4">

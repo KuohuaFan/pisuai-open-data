@@ -6,6 +6,7 @@ import {
   newId,
   supportLabel,
 } from "@/lib/legalWorkspace";
+import { claimReviewLabel, claimRoleLabel } from "@shared/legal";
 import { unicodeQuote } from "@shared/legal";
 import { Button } from "@/components/ui/button";
 import {
@@ -70,6 +71,9 @@ export function ClaimWorkbench({ claims, sources, onChange }: Props) {
       id: newId("claim"),
       proposition: "",
       support: "unresolved",
+      role: "material",
+      review: "pending",
+      reviewNote: "",
       rationale: "",
       citations: [],
     };
@@ -190,7 +194,49 @@ export function ClaimWorkbench({ claims, sources, onChange }: Props) {
                       <option value="conflicting">衝突</option>
                     </select>
                   </div>
-                  <div className="flex items-end">
+                  <div>
+                    <label className="mb-2 block text-xs font-bold tracking-wide text-ink/75">
+                      命題角色
+                    </label>
+                    <select
+                      value={selected.role}
+                      onChange={event =>
+                        updateSelected({
+                          role: event.target.value as LegalClaim["role"],
+                        })
+                      }
+                      className="h-10 w-full rounded-none border border-ink/15 bg-paper px-3 text-sm"
+                    >
+                      <option value="material">{claimRoleLabel("material")}</option>
+                      <option value="rebutted">{claimRoleLabel("rebutted")}</option>
+                      <option value="background">{claimRoleLabel("background")}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-2 block text-xs font-bold tracking-wide text-ink/75">
+                      人工覆核
+                    </label>
+                    <select
+                      value={selected.review}
+                      onChange={event =>
+                        updateSelected({
+                          review: event.target.value as LegalClaim["review"],
+                        })
+                      }
+                      className="h-10 w-full rounded-none border border-ink/15 bg-paper px-3 text-sm"
+                    >
+                      <option value="pending">{claimReviewLabel("pending")}</option>
+                      <option value="human_verified">{claimReviewLabel("human_verified")}</option>
+                      <option value="human_rejected">{claimReviewLabel("human_rejected")}</option>
+                    </select>
+                  </div>
+                </div>
+                <TextField
+                  label="人工覆核註記（標示覆核者與依據；重大命題無支持時不可核准）"
+                  value={selected.reviewNote}
+                  onChange={value => updateSelected({ reviewNote: value })}
+                />
+                <div className="flex items-end">
                     <Button
                       type="button"
                       variant="ghost"
@@ -209,7 +255,6 @@ export function ClaimWorkbench({ claims, sources, onChange }: Props) {
                       刪除命題
                     </Button>
                   </div>
-                </div>
                 <TextFieldArea
                   label="理由與不確定性"
                   value={selected.rationale}

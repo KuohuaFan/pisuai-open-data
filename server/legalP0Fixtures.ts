@@ -53,6 +53,8 @@ export const JUDGMENT_BODY = [
   "法院：臺灣高等法院",
   "案號：113年度上字第123號",
   "裁判日期：2024年9月20日",
+  "當事人主張",
+  "上訴人主張原判決違背法令。",
   "主文",
   "上訴駁回。",
   "理由",
@@ -195,8 +197,14 @@ export function makePackage(source: LegalSource = makeStatuteSource()): LegalPac
     claims: [
       {
         id: "c1",
-        proposition: "測試法規包含重要規則。",
+        proposition:
+          source.kind === "statute"
+            ? "測試法規包含重要規則。"
+            : "法院已認定理由，供合成研究覆核。",
         support: "supported",
+        role: "material",
+        review: "human_verified",
+        reviewNote: "合成覆核：人工逐字核對條文與定位。",
         rationale: "官方正文逐字短引「😀重要規則」支持該命題。",
         citations: [
           {

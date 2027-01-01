@@ -50,6 +50,13 @@
       "when": 1798566000000,
       "tag": "0006_legal_workspaces",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "5",
+      "when": 1799000000000,
+      "tag": "0007_legal_governance",
+      "breakpoints": true
     }
   ]
 }

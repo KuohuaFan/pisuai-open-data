@@ -84,7 +84,7 @@ PiSuODS 不把「出現在政府目錄」與「已完成法律及資料治理審
 
 新增 `/legal` 的法律研究流程，涵蓋問題分析、官方中文法律／命令 metadata 候選搜尋、法規與裁判官方入口及受限取文、卷證整理、法律三段論、獨立反方研究、規則式幻覺查核、書狀／報告草稿與資料驅動圖表。候選搜尋不等於完整裁判索引；來源取文、命題支持與人工核准分開，研究包不自動發布，也不啟用排程。
 
-研究包可本機編輯及 JSON／Markdown 匯出；雲端保存使用 owner 隔離與版本核准。`drizzle/0006_legal_workspaces.sql` 須在核准部署時另行套用，未安裝時雲端保存會清楚提示待部署。官方全文不存入會員資料庫。操作、安全邊界與部署前置見 [`LEGAL_WORKBENCH.md`](./LEGAL_WORKBENCH.md)。功能分支的預覽不代表正式網站已更新。
+研究包可本機編輯及 JSON／Markdown 匯出；雲端保存使用 owner 隔離與版本核准。`drizzle/0006_legal_workspaces.sql` 與 `drizzle/0007_legal_governance.sql` 須在核准部署時另行套用，未安裝時雲端保存會清楚提示待部署。官方全文不存入會員資料庫；核准限由 owner 授權的案件 reviewer 執行，版本可還原，刪除保留無內容稽核事件。操作、安全邊界與部署前置見 [`LEGAL_WORKBENCH.md`](./LEGAL_WORKBENCH.md)。功能分支的預覽不代表正式網站已更新。
 
 ## 系統架構
 

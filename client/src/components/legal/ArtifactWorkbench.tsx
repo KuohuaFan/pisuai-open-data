@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Download, FileOutput, LockKeyhole } from "lucide-react";
 import { Streamdown } from "streamdown";
-import type { LegalArtifact, LegalPackage } from "@shared/legal";
+import { LEGAL_CONSENT_VERSION, type LegalArtifact, type LegalPackage} from "@shared/legal";
 import { Button } from "@/components/ui/button";
 import { downloadText, safeFilename } from "@/lib/legalWorkspace";
 import { LegalPanel, Notice, StatusBadge } from "./LegalPrimitives";
@@ -62,8 +62,8 @@ export function ArtifactWorkbench({
               onChange={event => onConsentChange(event.target.checked)}
               className="mt-1"
             />
-            我明確同意本次把研究包交給受保護生成服務處理，並理解可能產生 AI
-            費用。
+            {`${LEGAL_CONSENT_VERSION}｜我明確同意本次把最小化後的研究包交給受保護生成服務處理，並理解可能產生 AI
+            費用。生成內容仍為待人工覆核草稿。`}
           </label>
           <Notice tone={loggedIn ? "info" : "warning"}>
             {loggedIn

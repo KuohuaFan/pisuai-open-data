@@ -21,6 +21,7 @@ const sourceBase = {
   documentDate: "",
   effectiveDate: "",
   versionNote: "尚未完成官方全文、身分與版本適用性核實。",
+  structure: "",
   fullText: "",
   textHash: "",
   fetchedAt: "",
@@ -79,6 +80,9 @@ export const DEMO_PACKAGE: LegalPackage = {
       proposition:
         "死刑量刑審查應以個案資料說明教化可能性，而非只以抽象標籤替代個別化判斷。",
       support: "unresolved",
+      role: "material",
+      review: "pending",
+      reviewNote: "",
       rationale:
         "示範命題尚無已核實官方原文與唯一定位；不能把候選裁判清單當成支持。",
       citations: [],
@@ -88,6 +92,9 @@ export const DEMO_PACKAGE: LegalPackage = {
       proposition:
         "修法後或憲法解釋的時間版本，可能影響既有裁判理由的可適用範圍。",
       support: "unresolved",
+      role: "material",
+      review: "pending",
+      reviewNote: "",
       rationale: "需要核對施行日、裁判日期、理由段落與個案關聯性。",
       citations: [],
     },
@@ -168,6 +175,7 @@ export function blankSource(
     documentDate: "",
     effectiveDate: "",
     versionNote: "",
+    structure: "",
     fullText: "",
     textHash: "",
     fetchedAt: "",

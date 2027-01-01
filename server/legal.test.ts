@@ -154,6 +154,9 @@ function makePackage(source = makeStatuteSource()): LegalPackage {
         id: "c1",
         proposition: "法規包含重要規則。",
         support: "supported",
+        role: "material",
+        review: "human_verified",
+        reviewNote: "合成覆核：逐字核對條文與 Unicode 定位。",
         rationale: "官方正文逐字短引支持該命題。",
         citations: [
           {
@@ -302,7 +305,7 @@ describe("legal retrieval and parser", () => {
 
   it("parses official statute metadata separately from original text", async () => {
     const html =
-      "<html><head><title>測試法規</title></head><body>測試法規 PCode: B0000001 公布日期：2020年1月1日 施行日期：2020年2月1日 第1條 本法保障😀重要規則。</body></html>";
+      "<html><head><title>測試法規</title></head><body><p>法規名稱：測試法規</p><p>PCode: B0000001</p><p>公布日期：2020年1月1日</p><p>施行日期：2020年2月1日</p><p>第1條 本法保障😀重要規則，為合成測試條文，特制定本法規範相關事項。</p><p>第2條 本法之主管機關為合成測試機關。</p></body></html>";
     setLegalFetchTransportForTests(async () => response(html));
     const source = await retrieveOfficialSource({
       url: statuteUrl,
@@ -459,10 +462,26 @@ describe("legal package hash, attestation and audit gates", () => {
     expect(
       auditLegalPackage(future, OWNER_ID).findings.map(item => item.code)
     ).toContain("not_in_force_at_basis");
+    // The fixture must prove absence: the original carries the genuine JID, the
+    // package self-fills a different one that never appears in the text.
+    const fakeBody = [
+      "臺灣高等法院",
+      "JID: TPHC,113,上訴,1,20240920,1",
+      "法院：臺灣高等法院",
+      "案號：113年度上字第123號",
+      "裁判日期：2024年9月20日",
+      "當事人主張",
+      "上訴人主張原判決違背法令。",
+      "主文",
+      "上訴駁回。",
+      "理由",
+      "本院認定😀重要規則。",
+    ].join("\n");
+    expect(fakeBody).not.toContain("TPHC,113,上訴,1,20240920,9");
     const fake = makeJudgmentSource({
-      identifier: "FAKE-JID",
-      fullText:
-        "臺灣高等法院 JID: FAKE-JID 法院：臺灣高等法院 案號：113年度上字第123號 裁判日期：2024年1月1日 😀重要規則 本院理由。",
+      identifier: "TPHC,113,上訴,1,20240920,9",
+      fullText: fakeBody,
+      documentDate: "2024-09-20",
     });
     const fakePkg = makePackage(fake);
     fakePkg.claims[0].citations[0].speaker = "court";
@@ -482,7 +501,7 @@ describe("legal package hash, attestation and audit gates", () => {
 describe("refresh and protected legal router", () => {
   it("refreshes sources only in RAM, verifies original hash/metadata, and leaves saved package unchanged", async () => {
     const html =
-      "<html><head><title>測試法規</title></head><body>測試法規 PCode: B0000001 公布日期：2020年1月1日 施行日期：2020年2月1日 第1條 本法保障😀重要規則。</body></html>";
+      "<html><head><title>測試法規</title></head><body><p>法規名稱：測試法規</p><p>PCode: B0000001</p><p>公布日期：2020年1月1日</p><p>施行日期：2020年2月1日</p><p>第1條 本法保障😀重要規則，為合成測試條文，特制定本法規範相關事項。</p><p>第2條 本法之主管機關為合成測試機關。</p></body></html>";
     setLegalFetchTransportForTests(async () => response(html));
     const original = await retrieveOfficialSource({
       url: statuteUrl,

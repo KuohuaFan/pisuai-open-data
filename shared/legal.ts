@@ -4,6 +4,24 @@ export const LEGAL_PROMPT_VERSION = "legal-v1.0";
 export const LEGAL_MODEL = "gpt-6.1-sol";
 export const LEGAL_DISCLAIMER =
   "本研究為法律研究與待審草稿，不構成個案法律意見；法規有效版本、裁判支持範圍與適用仍須由執業律師獨立覆核。";
+/**
+ * review_ready is mechanical evidence only. It never means the propositions are
+ * substantively correct, that the statute version applies, or that the work is
+ * ready for filing. Human review remains mandatory for every material claim.
+ */
+export const LEGAL_SUBSTANTIVE_NOTE =
+  "review_ready 僅表示本端機械規則（身分、原文、定位、時點、角色）未發現阻擋事項；不代表重大命題實質正確、法條適用或個案結論正確，仍須人工覆核；禁止宣稱機械規則等於實質法律正確。";
+export const LEGAL_INDEX_DISCLOSURE =
+  "本端未建立完整裁判索引、全文資料庫或法規歷史版本庫；僅核對使用者逐筆取文的個別官方來源。未取得資料、正文不完整或索引缺漏一律如實標示待核，不代表零筆或不存在。共用法規歷史／裁判索引與原文／版本／引用服務屬 PiSuAI Reports；本工作台不另造完整索引，也不把私人卷證傳送給 Reports。";
+export const LEGAL_CONSENT_VERSION = "legal-consent-v2.0";
+export const LEGAL_MODEL_DATA_POLICY =
+  "送件最小化：只傳送研究問題、限長事實、來源身分與命題所引逐字短引附近片段及限長卷證；不傳送完整官方全文、未引用來源正文、核驗收據或個資。";
+export const LEGAL_CLAIM_ROLES = ["material", "rebutted", "background"] as const;
+export const LEGAL_CLAIM_REVIEWS = [
+  "pending",
+  "human_verified",
+  "human_rejected",
+] as const;
 export const dateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -55,6 +73,8 @@ export const legalSourceSchema = z
     identityConfirmed: z.boolean().default(false),
     attestation: z.string().max(12000).default(""),
     privacy: z.enum(["pending", "cleared", "restricted"]).default("pending"),
+    /** Mechanical structure summary recorded at retrieval time (not trust). */
+    structure: short.default(""),
     note: short.default(""),
   })
   .strict();
@@ -104,6 +124,15 @@ export const claimSchema = z
         "unresolved",
       ])
       .default("unresolved"),
+    /**
+     * material: a proposition the research relies on.
+     * rebutted: a proposition considered and rejected; cannot be "supported".
+     * background: context that does not drive the conclusion.
+     */
+    role: z.enum(LEGAL_CLAIM_ROLES).default("material"),
+    /** Human (never model) review state of the proposition. */
+    review: z.enum(LEGAL_CLAIM_REVIEWS).default("pending"),
+    reviewNote: short.default(""),
     rationale: short.default(""),
     citations: z.array(citationSchema).max(12).default([]),
   })
@@ -193,6 +222,11 @@ export type LegalAudit = {
   claimCount: number;
   supportedClaimCount: number;
   disclaimer: string;
+  substantiveNote: string;
+  indexDisclosure: string;
+  pendingReviewClaimIds: string[];
+  pendingSourceIds: string[];
+  claimAnchors: Array<{ claimId: string; sourceId: string; anchor: string }>;
 };
 export type SavedLegalWorkspace = {
   id: string;
@@ -228,6 +262,10 @@ export function emptyLegalPackage(basisDate: string): LegalPackage {
 }
 
 export function unicodeQuote(text: string, quote: string) {
+  return unicodeQuotePosition(text, quote);
+}
+
+export function unicodeQuotePosition(text: string, quote: string) {
   const points = Array.from(text),
     needle = Array.from(quote);
   if (!needle.length) return null;
@@ -242,6 +280,51 @@ export function unicodeQuote(text: string, quote: string) {
         unit: "unicode-code-point" as const,
       }
     : null;
+}
+
+/**
+ * Research-package identity deliberately excludes source.fullText, fetchedAt and
+ * attestation. textHash and all other metadata remain in the identity, so a
+ * changed official document cannot silently reuse an approval. This function is
+ * isomorphic (no Node APIs) so the browser can compute the same hash binding.
+ */
+export function normalizedLegalPackage(pkg: LegalPackage): unknown {
+  return {
+    ...pkg,
+    sources: pkg.sources.map(source => {
+      const {
+        fullText: _fullText,
+        fetchedAt: _fetchedAt,
+        attestation: _attestation,
+        ...withoutEphemeralRetrievalFields
+      } = source;
+      return withoutEphemeralRetrievalFields;
+    }),
+  };
+}
+
+function stableValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, item]) => [key, stableValue(item)]),
+    );
+  }
+  return value;
+}
+
+export function canonicalLegalPackageJson(pkg: LegalPackage): string {
+  return JSON.stringify(stableValue(normalizedLegalPackage(pkg)));
+}
+
+export function claimRoleLabel(role: LegalClaim["role"]): string {
+  return { material: "重大命題", rebutted: "不採納／反駁命題", background: "背景說明" }[role];
+}
+
+export function claimReviewLabel(review: LegalClaim["review"]): string {
+  return { pending: "未核", human_verified: "人工已核", human_rejected: "人工不採" }[review];
 }
 
 export function legalChartData(pkg: LegalPackage) {

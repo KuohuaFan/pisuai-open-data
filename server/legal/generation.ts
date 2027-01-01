@@ -1,6 +1,7 @@
 import { validateLegalReferences } from "./references";
 import {
   LEGAL_MODEL,
+  LEGAL_MODEL_DATA_POLICY,
   LEGAL_PROMPT_VERSION,
   analysisSchema,
   artifactSchema,
@@ -13,7 +14,21 @@ import { z } from "zod";
 export const LEGAL_MODEL_TIMEOUT_MS = 60_000;
 export const LEGAL_MODEL_RESPONSE_CAP = 256 * 1024;
 export const LEGAL_GENERATION_MAX_PER_MINUTE = 6;
+export const LEGAL_GENERATION_GLOBAL_MAX_PER_MINUTE = 20;
+export const LEGAL_GENERATION_GLOBAL_MAX_IN_FLIGHT = 2;
 export const LEGAL_GENERATION_MAX_COMPLETION_TOKENS = 2400;
+export const LEGAL_GENERATION_LEDGER_CAP = 500;
+
+/** Cost ledger limits for the prompt payload (data minimization, P0-5). */
+export const LEGAL_PROMPT_LIMITS = {
+  question: 4_000,
+  facts: 8_000,
+  evidenceContent: 1_500,
+  evidenceFact: 600,
+  excerptRadius: 400,
+  excerptsPerSource: 6,
+  excerptTotalPerSource: 12_000,
+} as const;
 
 export type LegalGenerationErrorCode =
   | "not_configured"
@@ -21,6 +36,9 @@ export type LegalGenerationErrorCode =
   | "catalog_failed"
   | "rate_limited"
   | "in_flight"
+  | "global_rate_limited"
+  | "global_in_flight"
+  | "suspended"
   | "timeout"
   | "upstream_failed"
   | "response_invalid"
@@ -40,6 +58,59 @@ let catalogPromise: Promise<void> | null = null;
 const generationWindows = new Map<number, number[]>();
 const activeOwners = new Set<number>();
 
+export type LegalCostLedgerEntry = {
+  at: number;
+  ownerId: number;
+  kind: "analyze" | "generate" | "slot";
+  model: string;
+  promptBytes: number;
+  outcome: "started" | "completed" | "failed" | "rejected";
+  code?: LegalGenerationErrorCode;
+  durationMs: number;
+};
+
+/** Content-free ledger: counts and sizes only, never prompts, facts or case text. */
+let costLedger: LegalCostLedgerEntry[] = [];
+let globalInFlight = 0;
+let globalWindow: number[] = [];
+
+export function legalGenerationKillSwitchOn(env = process.env): boolean {
+  return /^(?:1|true|yes|on)$/i.test((env.LEGAL_GENERATION_KILL_SWITCH ?? "").trim());
+}
+
+function recordLedger(entry: LegalCostLedgerEntry): void {
+  costLedger.push(entry);
+  if (costLedger.length > LEGAL_GENERATION_LEDGER_CAP)
+    costLedger = costLedger.slice(-LEGAL_GENERATION_LEDGER_CAP);
+}
+
+export function recordLegalPromptBytes(ownerId: number, kind: "analyze" | "generate", promptBytes: number): void {
+  const previous = costLedger.findLast(
+    item => item.ownerId === ownerId && item.outcome === "started" && item.durationMs === 0,
+  );
+  if (previous) previous.promptBytes = promptBytes;
+}
+
+/** Admin/ops view: aggregate counts only; contains no research content. */
+export function legalGenerationStatus(now = Date.now()) {
+  const minute = costLedger.filter(item => now - item.at < 60_000);
+  return {
+    killSwitch: legalGenerationKillSwitchOn(),
+    inFlight: globalInFlight,
+    lastMinute: minute.length,
+    lastMinuteCompleted: minute.filter(item => item.outcome === "completed").length,
+    lastMinuteRejected: minute.filter(item => item.outcome === "rejected").length,
+    promptBytesLastMinute: minute.reduce((sum, item) => sum + item.promptBytes, 0),
+    total: costLedger.length,
+    limits: {
+      perOwnerPerMinute: LEGAL_GENERATION_MAX_PER_MINUTE,
+      globalPerMinute: LEGAL_GENERATION_GLOBAL_MAX_PER_MINUTE,
+      globalInFlight: LEGAL_GENERATION_GLOBAL_MAX_IN_FLIGHT,
+    },
+    recent: costLedger.slice(-20).reverse(),
+  };
+}
+
 export function setLegalModelTransportForTests(transport?: FetchLike): void {
   modelTransport = transport ?? globalThis.fetch.bind(globalThis);
   catalogPromise = null;
@@ -49,30 +120,87 @@ export function resetLegalGenerationGuardsForTests(): void {
   catalogPromise = null;
   generationWindows.clear();
   activeOwners.clear();
+  costLedger = [];
+  globalInFlight = 0;
+  globalWindow = [];
+}
+
+function rejectSlot(ownerId: number, code: LegalGenerationErrorCode): never {
+  recordLedger({
+    at: Date.now(),
+    ownerId,
+    kind: "slot",
+    model: LEGAL_MODEL,
+    promptBytes: 0,
+    outcome: "rejected",
+    code,
+    durationMs: 0,
+  });
+  throw new LegalGenerationError(code);
 }
 
 export async function withLegalGenerationSlot<T>(
   ownerId: number,
   operation: () => Promise<T>
 ): Promise<T> {
-  if (!Number.isSafeInteger(ownerId) || ownerId <= 0)
-    throw new LegalGenerationError("rate_limited");
+  if (!Number.isSafeInteger(ownerId) || ownerId <= 0) rejectSlot(ownerId, "rate_limited");
+  if (legalGenerationKillSwitchOn()) rejectSlot(ownerId, "suspended");
   const now = Date.now();
+  globalWindow = globalWindow.filter(timestamp => now - timestamp < 60_000);
+  if (globalWindow.length >= LEGAL_GENERATION_GLOBAL_MAX_PER_MINUTE)
+    rejectSlot(ownerId, "global_rate_limited");
+  if (globalInFlight >= LEGAL_GENERATION_GLOBAL_MAX_IN_FLIGHT)
+    rejectSlot(ownerId, "global_in_flight");
   const recent = (generationWindows.get(ownerId) ?? []).filter(
     timestamp => now - timestamp < 60_000
   );
   if (recent.length >= LEGAL_GENERATION_MAX_PER_MINUTE) {
     generationWindows.set(ownerId, recent);
-    throw new LegalGenerationError("rate_limited");
+    rejectSlot(ownerId, "rate_limited");
   }
-  if (activeOwners.has(ownerId)) throw new LegalGenerationError("in_flight");
+  if (activeOwners.has(ownerId)) rejectSlot(ownerId, "in_flight");
   activeOwners.add(ownerId);
+  globalInFlight += 1;
+  globalWindow.push(now);
   recent.push(now);
   generationWindows.set(ownerId, recent);
+  const started = Date.now();
+  recordLedger({
+    at: started,
+    ownerId,
+    kind: "slot",
+    model: LEGAL_MODEL,
+    promptBytes: 0,
+    outcome: "started",
+    durationMs: 0,
+  });
   try {
-    return await operation();
+    const result = await operation();
+    recordLedger({
+      at: Date.now(),
+      ownerId,
+      kind: "slot",
+      model: LEGAL_MODEL,
+      promptBytes: 0,
+      outcome: "completed",
+      durationMs: Date.now() - started,
+    });
+    return result;
+  } catch (error) {
+    recordLedger({
+      at: Date.now(),
+      ownerId,
+      kind: "slot",
+      model: LEGAL_MODEL,
+      promptBytes: 0,
+      outcome: "failed",
+      code: error instanceof LegalGenerationError ? error.code : "upstream_failed",
+      durationMs: Date.now() - started,
+    });
+    throw error;
   } finally {
     activeOwners.delete(ownerId);
+    globalInFlight -= 1;
   }
 }
 
@@ -213,20 +341,52 @@ type PromptView = {
     textHash: string;
     retrievalStatus: string;
     identityConfirmed: boolean;
-    fullText: string;
+    structure: string;
+    pendingReview: boolean;
+    excerpts: string[];
   }>;
-  evidence: LegalPackage["evidence"];
+  evidence: Array<Omit<LegalPackage["evidence"][number], "content"> & { content: string; contentTruncated: boolean }>;
   claims: LegalPackage["claims"];
+  textPolicy: string;
 };
 
-function rawPromptView(pkg: LegalPackage): PromptView {
+function clip(value: string, limit: number): string {
+  return Array.from(value).slice(0, limit).join("");
+}
+
+/**
+ * P0-5 data minimization: only the question, bounded facts, source identity and
+ * short windows around each exact citation are sent. Whole official texts,
+ * uncited sources and evidence bodies are never shipped to the model.
+ */
+export function minimizedPromptView(pkg: LegalPackage): PromptView {
+  const excerptBySource = new Map<string, string[]>();
+  for (const claim of pkg.claims) {
+    for (const citation of claim.citations) {
+      const source = pkg.sources.find(item => item.id === citation.sourceId);
+      if (!source?.fullText) continue;
+      const points = Array.from(source.fullText);
+      const start = Math.max(0, citation.start - LEGAL_PROMPT_LIMITS.excerptRadius);
+      const end = Math.min(
+        points.length,
+        citation.end + LEGAL_PROMPT_LIMITS.excerptRadius,
+      );
+      const excerpt = `【引用 ${claim.id}，Unicode [${citation.start}, ${citation.end})】${points.slice(start, end).join("")}`;
+      const list = excerptBySource.get(source.id) ?? [];
+      if (list.includes(excerpt)) continue;
+      if (list.length >= LEGAL_PROMPT_LIMITS.excerptsPerSource) continue;
+      if (list.join("").length + excerpt.length > LEGAL_PROMPT_LIMITS.excerptTotalPerSource) continue;
+      list.push(excerpt);
+      excerptBySource.set(source.id, list);
+    }
+  }
   return {
     schemaVersion: pkg.schemaVersion,
     title: pkg.title,
     jurisdiction: pkg.jurisdiction,
     basisDate: pkg.basisDate,
-    question: pkg.question,
-    facts: pkg.facts,
+    question: clip(pkg.question, LEGAL_PROMPT_LIMITS.question),
+    facts: clip(pkg.facts, LEGAL_PROMPT_LIMITS.facts),
     sources: pkg.sources.map(source => ({
       id: source.id,
       kind: source.kind,
@@ -241,10 +401,19 @@ function rawPromptView(pkg: LegalPackage): PromptView {
       textHash: source.textHash,
       retrievalStatus: source.retrievalStatus,
       identityConfirmed: source.identityConfirmed,
-      fullText: source.fullText,
+      structure: source.structure,
+      pendingReview:
+        source.retrievalStatus !== "retrieved" || !source.identityConfirmed || source.privacy !== "cleared",
+      excerpts: excerptBySource.get(source.id) ?? [],
     })),
-    evidence: pkg.evidence,
+    evidence: pkg.evidence.map(item => ({
+      ...item,
+      fact: clip(item.fact, LEGAL_PROMPT_LIMITS.evidenceFact),
+      content: clip(item.content, LEGAL_PROMPT_LIMITS.evidenceContent),
+      contentTruncated: Array.from(item.content).length > LEGAL_PROMPT_LIMITS.evidenceContent,
+    })),
     claims: pkg.claims,
+    textPolicy: LEGAL_MODEL_DATA_POLICY,
   };
 }
 
@@ -430,6 +599,11 @@ function validateArtifact(
   return parsed.data;
 }
 
+/** Every model path (analyze/generate/…) passes this gate before any network call. */
+function assertGenerationAllowed(): void {
+  if (legalGenerationKillSwitchOn()) throw new LegalGenerationError("suspended");
+}
+
 async function callModel<T>(args: {
   schemaName: string;
   schema: unknown;
@@ -437,6 +611,7 @@ async function callModel<T>(args: {
   user: string;
   parse: (value: unknown) => T;
 }): Promise<T> {
+  assertGenerationAllowed();
   await ensureModelCatalog();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), LEGAL_MODEL_TIMEOUT_MS);
@@ -494,8 +669,8 @@ export async function generateLegalAnalysis(
   pkg: LegalPackage,
   side: "main" | "counter"
 ): Promise<LegalAnalysis> {
-  const view = rawPromptView(pkg);
   if (noData(pkg)) return emptyAnalysis(pkg, side);
+  const view = minimizedPromptView(pkg);
   const user = [
     "<research-package-data>",
     stringifyPrompt(view),
@@ -513,7 +688,7 @@ export async function generateLegalAnalysis(
 
 function artifactView(pkg: LegalPackage): Record<string, unknown> {
   return {
-    ...rawPromptView(pkg),
+    ...minimizedPromptView(pkg),
     analysis: pkg.analysis,
     counterAnalysis: pkg.counterAnalysis,
     artifacts: pkg.artifacts.map(item => ({

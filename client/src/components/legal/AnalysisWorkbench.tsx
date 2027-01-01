@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { LegalAnalysis, LegalPackage } from "@shared/legal";
+import { LEGAL_CONSENT_VERSION, type LegalAnalysis, type LegalPackage} from "@shared/legal";
 import { blankAnalysis } from "@/lib/legalWorkspace";
 import { Button } from "@/components/ui/button";
 import { LegalPanel, Notice, TextFieldArea } from "./LegalPrimitives";
@@ -136,8 +136,8 @@ export function AnalysisWorkbench({
               onChange={event => onConsentChange(event.target.checked)}
               className="mt-1"
             />
-            我明確同意本次將研究包內容送至受保護雲端 AI 服務處理，並理解可能產生
-            AI 費用。
+            {`${LEGAL_CONSENT_VERSION}｜我明確同意本次將最小化後的研究包內容送至受保護雲端 AI
+            服務處理，並理解可能產生 AI 費用。AI 輸出僅為待核草稿，來源仍須人工待核。`}
           </label>
           <div className="border border-ink/10 bg-paper-deep p-3 text-xs leading-5 text-muted-foreground">
             {loggedIn

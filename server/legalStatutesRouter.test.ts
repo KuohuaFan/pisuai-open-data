@@ -1,3 +1,4 @@
+import { LEGAL_CONSENT_VERSION } from "../shared/legal";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const { search } = vi.hoisted(() => ({ search: vi.fn() }));
 vi.mock("./legal/statutes", async importOriginal => ({
@@ -60,6 +61,7 @@ describe("official statutes protected router", () => {
     const result = await caller().export({
       package: emptyLegalPackage("2026-12-30"),
       consent: true,
+      consentVersion: LEGAL_CONSENT_VERSION,
     });
     expect(result.markdown).toContain("sources_missing");
     expect(result.markdown).toContain("counter_missing");

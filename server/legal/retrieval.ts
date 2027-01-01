@@ -4,6 +4,13 @@ import {
   type LegalSource,
 } from "@shared/legal";
 import { signSourceAttestation } from "./attestation";
+import { deriveJudgmentDate, normalizeOfficialDate } from "./dateNormalization";
+import {
+  inspectJudgmentBody,
+  inspectStatuteBody,
+  looksLikeOfficialErrorDocument,
+  type StructureInspection,
+} from "./completeness";
 
 export const LEGAL_FETCH_TIMEOUT_MS = 20_000;
 /** The official civil-code page is larger than 512 KiB; keep a bounded 2 MiB cap. */
@@ -17,6 +24,7 @@ export class LegalRetrievalError extends Error {
   | "invalid_url"
   | "blocked_host"
   | "blocked_path"
+  | "blocked_query"
   | "redirect_blocked"
   | "timeout"
   | "too_large"
@@ -50,6 +58,41 @@ const ALLOWED_PATHS: Record<LegalSourceKind, Array<RegExp>> = {
   judgment: [/^\/FJUD\/data\.aspx$/i, /^\/docdata\.aspx$/i],
 };
 
+/**
+ * Only the query parameters the official pages need to identify one document
+ * are allowed (P0-5). Anything else (tracking, callbacks, redirect targets,
+ * address-style payloads) is rejected before any request is made.
+ */
+const ALLOWED_QUERY: Record<LegalSourceKind, Record<string, Record<string, RegExp>>> = {
+  statute: {
+    "/lawclass/lawsingle.aspx": { pcode: /^[A-Za-z0-9_-]{4,80}$/ },
+    "/lawclass/lawall.aspx": { pcode: /^[A-Za-z0-9_-]{4,80}$/ },
+  },
+  judgment: {
+    "/fjud/data.aspx": {
+      id: /^[A-Za-z0-9%.,:_\-\u4e00-\u9fff]{1,400}$/,
+      ty: /^(?:JD|KDDZ|KDVZ|JDAX|JDVW|JDBJ|JDF|JDM)$/i,
+      ot: /^(?:in|out)$/i,
+    },
+    "/docdata.aspx": {
+      fid: /^\d{1,8}$/,
+      id: /^\d{1,12}$/,
+    },
+  },
+};
+
+export function assertAllowedOfficialQuery(url: URL, kind: LegalSourceKind): void {
+  const allowed = ALLOWED_QUERY[kind][url.pathname.toLowerCase()];
+  if (!allowed) throw new LegalRetrievalError("blocked_path");
+  const seen = new Set<string>();
+  for (const [name, value] of Array.from(url.searchParams.entries())) {
+    if (seen.has(name)) throw new LegalRetrievalError("blocked_query");
+    seen.add(name);
+    const pattern = Object.prototype.hasOwnProperty.call(allowed, name) ? allowed[name] : undefined;
+    if (!pattern || !pattern.test(value)) throw new LegalRetrievalError("blocked_query");
+  }
+}
+
 export function validateOfficialLegalUrl(
   value: string,
   kind: LegalSourceKind,
@@ -81,6 +124,7 @@ export function validateOfficialLegalUrl(
   if (!ALLOWED_PATHS[kind].some(pattern => pattern.test(url.pathname))) {
     throw new LegalRetrievalError("blocked_path");
   }
+  assertAllowedOfficialQuery(url, kind);
   return url;
 }
 
@@ -130,31 +174,15 @@ function firstMatch(text: string, patterns: RegExp[]): string {
   return "";
 }
 
+/**
+ * Shared normalizer (server/legal/dateNormalization.ts). ROC dates with or
+ * without 民國 prefix, Gregorian and compact forms all map to ISO; the MOJ
+ * 99991231 sentinel and impossible calendar dates stay unknown.
+ */
 function normalizeDate(value: string): string {
-  const normalized = decodeEntities(value).replace(/\s+/g, " ").trim();
-  // MOJ uses 99991231 for an undetermined/non-single effective date. It must
-  // remain unknown, not become the fictitious date 9999-12-31.
-  if (/^(?:99991231|9999[\/-]12[\/-]31|9999年12月31日?)(?:\s|$)/.test(normalized)) return "";
-
-  const toDate = (year: number, month: number, day: number): string => {
-    if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return "";
-    const date = new Date(Date.UTC(year, month - 1, day));
-    if (
-      Number.isNaN(date.getTime()) ||
-      date.getUTCFullYear() !== year ||
-      date.getUTCMonth() !== month - 1 ||
-      date.getUTCDate() !== day
-    ) return "";
-    return `${year.toString().padStart(4, "0")}-${month.toString().padStart(2, "0")}-${day.toString().padStart(2, "0")}`;
-  };
-
-  const roc = normalized.match(/(?:中華民國|民國)\s*(\d{2,3})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日?/);
-  if (roc) return toDate(Number(roc[1]) + 1911, Number(roc[2]), Number(roc[3]));
-  const compact = normalized.match(/(?:^|[^\d])(\d{4})(\d{2})(\d{2})(?:[^\d]|$)/);
-  if (compact) return toDate(Number(compact[1]), Number(compact[2]), Number(compact[3]));
-  const separated = normalized.match(/(\d{4})\s*[年\/-](\d{1,2})\s*[月\/-](\d{1,2})\s*日?/);
-  if (separated) return toDate(Number(separated[1]), Number(separated[2]), Number(separated[3]));
-  return "";
+  const value_ = decodeEntities(value).replace(/\s+/g, " ").trim();
+  const result = normalizeOfficialDate(value_);
+  return result.ok ? result.iso : "";
 }
 
 function extractMeta(html: string, name: string): string {
@@ -297,12 +325,11 @@ function parseOfficialMetadata(
     /(?:案號|裁判字號|字號)\s*[:：]\s*([^\n]{2,160})/i,
     /((?:\d{2,4}\s*年度)?[^\n]{0,20}(?:字第|字第)[^\n]{1,80}號)/,
   ]);
-  const documentDate = normalizeDate(
-    firstMatch(text, [
-      /(?:裁判日期|裁判日|日期)\s*[:：]\s*([^\n]{4,40})/i,
-      /(?:dateIssued|date)\s*[:：]\s*([^\n]{4,40})/i,
-    ]),
-  );
+  // Only explicit 裁判／判決／裁定日期 fields (or the closing 中華民國…日 line)
+  // identify the judgment date; a generic "日期：" line is never accepted, and
+  // conflicting or impossible values are surfaced instead of "first wins".
+  const derivedDate = deriveJudgmentDate(text);
+  const documentDate = derivedDate.status === "ok" ? derivedDate.iso : "";
   return {
     title: title.replace(/\s+/g, " ").trim(),
     identifier: jid,
@@ -311,20 +338,11 @@ function parseOfficialMetadata(
     documentDate,
     effectiveDate: "",
     versionNote: "",
-    identityConflict: false,
+    identityConflict: derivedDate.status === "conflict" || derivedDate.status === "invalid",
   };
 }
 
-function looksLikeErrorPage(text: string, responseUrl: string): boolean {
-  const lower = text.toLowerCase();
-  const compact = lower.replace(/\s+/g, " ").trim();
-  if (responseUrl.toLowerCase().includes("error")) return true;
-  // Error phrases are meaningful only when the response is itself a short,
-  // explicit error document. They may legally occur inside statute text.
-  if (compact.length <= 180 && /^(?:查無(?:資料|符合|結果)|無此(?:資料|裁判)|系統錯誤|page not found|404 not found|internal server error|not found|forbidden|bad request)\.?$/.test(compact)) return true;
-  if (compact.length <= 180 && /^(?:error|錯誤)\s*(?:code|代碼|頁面)\s*[:：]?\s*(?:404|500)?\s*$/i.test(compact)) return true;
-  return false;
-}
+const looksLikeErrorPage = looksLikeOfficialErrorDocument;
 
 function expectedMatches(
   expectedIdentifier: string | undefined,
@@ -478,12 +496,27 @@ export async function retrieveOfficialSource(args: {
               metadata.documentDate,
           );
     const identifierMatches = expectedMatches(args.expectedIdentifier, metadata);
-    const identityConfirmed = identityPresent && identifierMatches && !canonicalPcodeMismatch && !canonicalPcodeUnconfirmed;
+    const structure: StructureInspection = args.kind === "statute"
+      ? inspectStatuteBody(text)
+      : inspectJudgmentBody(text);
+    const notice = structure.codes.find(
+      code => code === "withdrawn_notice" || code === "error_or_maintenance_notice",
+    );
+    const identityMismatch =
+      !identifierMatches ||
+      canonicalPcodeMismatch ||
+      canonicalPcodeUnconfirmed ||
+      (args.kind === "judgment" && metadata.identityConflict);
+    const identityConfirmed = identityPresent && !identityMismatch && structure.ok && !notice;
     const retrievalStatus = !identityPresent
       ? "incomplete"
-      : !identifierMatches || canonicalPcodeMismatch || canonicalPcodeUnconfirmed
+      : identityMismatch
         ? "identity_mismatch"
-        : "retrieved";
+        : notice
+          ? "blocked"
+          : !structure.ok
+            ? "incomplete"
+            : "retrieved";
     const officialIdentityHeader = args.kind === "statute"
       ? [
           `官方法規名稱：${metadata.title}`,
@@ -492,10 +525,14 @@ export async function retrieveOfficialSource(args: {
           metadata.documentDate ? `官方公布日期：${metadata.documentDate}` : "",
           metadata.effectiveDate ? `官方施行日期：${metadata.effectiveDate}` : "官方施行日期：未能確認",
         ].filter(Boolean).join("\n")
-      : "";
-    const body = officialIdentityHeader
-      ? `${officialIdentityHeader}\n\n${text}`
-      : text;
+      : [
+          `官方裁判法院：${metadata.court}`,
+          `官方案號：${metadata.caseNumber}`,
+          `官方JID：${metadata.identifier}`,
+          `官方裁判日期：${metadata.documentDate || "未能確認"}`,
+          `官方取文URL：${current.toString()}`,
+        ].join("\n");
+    const body = `${officialIdentityHeader}\n\n${text}`;
     const textHash = sha256(new TextEncoder().encode(body));
     const source: LegalSource = {
       id,
@@ -508,6 +545,7 @@ export async function retrieveOfficialSource(args: {
       documentDate: metadata.documentDate,
       effectiveDate: metadata.effectiveDate,
       versionNote: metadata.versionNote,
+      structure: structure.summary.slice(0, 2000),
       fullText: body,
       textHash,
       fetchedAt,
@@ -517,8 +555,10 @@ export async function retrieveOfficialSource(args: {
       privacy: "pending",
       note:
         retrievalStatus === "retrieved"
-          ? "官方原文已取得；命題支持與人工可引用仍待獨立查核。"
-          : "官方頁已讀取，但身分或完整度元件不足，維持待核。",
+          ? "官方原文已取得且結構元件齊備；命題支持、有效版本與人工可引用仍待獨立查核。"
+          : retrievalStatus === "blocked"
+            ? "官方頁標示撤下、錯誤或維護，未取得可引用正文；維持待核，不代表不存在。"
+            : "官方頁已讀取，但身分、日期或正文結構不足，維持待核；未建立完整裁判索引。",
     };
     if (args.actorId !== undefined && retrievalStatus === "retrieved") {
       source.attestation = signSourceAttestation(source, args.actorId, fetchedAt);

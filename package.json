@@ -24,6 +24,8 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:migration:report-automation": "tsx scripts/verifyReportAutomationMigration.ts",
+    "test:legal-workspace:isolated": "tsx scripts/verifyLegalWorkspace.ts",
+    "test:legal-workbench:e2e": "node scripts/verifyLegalWorkbenchE2E.mjs",
     "catalog:sanitize": "tsx scripts/sanitizeCatalogCsv.ts",
     "catalog:snapshot": "tsx scripts/createCatalogSnapshot.ts",
     "catalog:verify": "tsx scripts/verifyCatalogReleaseAssets.ts",
