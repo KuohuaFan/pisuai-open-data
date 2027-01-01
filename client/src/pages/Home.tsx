@@ -64,12 +64,13 @@ export default function Home() {
               <div className="mt-10 flex flex-wrap gap-3">
                 <Button asChild size="lg" className="rounded-none px-7"><Link href="/government-data"><Search className="mr-2 size-4" />搜尋政府資料全集</Link></Button>
                 <Button asChild size="lg" variant="outline" className="rounded-none px-7"><Link href="/sources">查看治理來源庫<ArrowRight className="ml-2 size-4" /></Link></Button>
+                <Button asChild size="lg" variant="outline" className="rounded-none px-7"><Link href="/legal">法律研究工作台<ArrowRight className="ml-2 size-4" /></Link></Button>
               </div>
               <div className="mt-12 grid max-w-3xl grid-cols-2 gap-y-6 border-y border-ink/10 py-6 sm:grid-cols-4">
                 <Metric value={Number(government.data?.stats?.total ?? 0).toLocaleString() || "—"} label="政府資料集" />
                 <Metric value={sourceTotal || "—"} label="治理來源" />
                 <Metric value={facets.data?.categories.length ?? "—"} label="資料領域" />
-                <Metric value="48h" label="報導節奏" />
+                <Metric value="人工" label="發布審核" />
               </div>
             </div>
             <div className="relative hidden min-h-[540px] lg:block">
@@ -120,7 +121,7 @@ export default function Home() {
             {[
               [DatabaseZap, "01", "先封存，後判權", "保留原始內容、雜湊、版本及轉換鏈，再決定是否進入公開層。"],
               [FileCheck2, "02", "程式碼與資料分開授權", "MIT、GPL 或 AGPL 不會自動授權程式抓取的上游資料。"],
-              [CheckCircle2, "03", "AI 不跳過人工發布", "每兩天產生的是待審草稿；證據不足時，系統必須延期或拒絕。"],
+              [CheckCircle2, "03", "AI 不跳過人工發布", "正式排程未啟用；手動產生的草稿仍須人工審核，證據不足時必須保留缺口。"],
             ].map(([Icon, no, title, copy]) => {
               const ItemIcon = Icon as typeof DatabaseZap;
               return <div key={String(no)} className="bg-navy p-10"><div className="flex items-center justify-between"><ItemIcon className="size-6 text-jade" /><span className="font-mono text-xs text-gold">{String(no)}</span></div><h3 className="mt-10 font-serif text-2xl font-semibold">{String(title)}</h3><p className="mt-4 text-sm leading-7 text-white/58">{String(copy)}</p></div>;
@@ -129,7 +130,7 @@ export default function Home() {
         </section>
 
         <section className="container py-24">
-          <SectionHeading kicker="EDITORIAL DESK" title="兩天一次，把資料變成有證據的公共敘事。" />
+          <SectionHeading kicker="EDITORIAL DESK" title="經過人工審核，把資料變成有證據的公共敘事。" />
           <div className="mt-12 grid gap-px bg-ink/10 lg:grid-cols-3">
             {reports.isLoading
               ? Array.from({ length: 3 }).map((_, index) => <Skeleton key={index} className="h-72 rounded-none" />)

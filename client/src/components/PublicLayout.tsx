@@ -9,6 +9,7 @@ import { Link, useLocation } from "wouter";
 const nav = [
   ["資料庫", "/sources"],
   ["政府資料全集", "/government-data"],
+  ["法律工作台", "/legal"],
   ["深度報導", "/reports"],
   ["方法與授權", "/methodology"],
 ] as const;
@@ -143,6 +144,8 @@ export default function PublicLayout({
               <Link href="/sources">治理來源庫</Link>
               <br />
               <Link href="/government-data">政府資料全集</Link>
+              <br />
+              <Link href="/legal">法律研究工作台</Link>
               <br />
               <Link href="/reports">深度報導</Link>
               <br />

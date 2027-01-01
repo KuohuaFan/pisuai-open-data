@@ -1,0 +1,16 @@
+{
+  "routes": [
+    { "path": "/", "title": "PiSuODS 首頁" },
+    { "path": "/sources", "title": "治理來源庫" },
+    { "path": "/sources/:slug", "title": "資料來源詳情" },
+    { "path": "/government-data", "title": "政府資料全集" },
+    { "path": "/government-data/:datasetId", "title": "政府資料集詳情" },
+    { "path": "/legal", "title": "法律研究工作台" },
+    { "path": "/legal/methodology", "title": "法律研究與核驗方法" },
+    { "path": "/reports", "title": "深度報導" },
+    { "path": "/reports/:slug", "title": "深度報導詳情" },
+    { "path": "/methodology", "title": "資料治理方法與授權" },
+    { "path": "/library", "title": "我的收藏" },
+    { "path": "/admin", "title": "治理後台" }
+  ]
+}

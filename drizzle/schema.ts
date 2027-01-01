@@ -244,3 +244,5 @@ export type InsertUser = typeof users.$inferInsert;
 export type Source = typeof sources.$inferSelect;
 export type Report = typeof reports.$inferSelect;
 export type GovernmentDataset = typeof governmentDatasets.$inferSelect;
+
+export { legalWorkspaces, legalWorkspaceVersions } from "./legalSchema";
